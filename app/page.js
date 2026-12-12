@@ -25,12 +25,12 @@ import {
 } from "lucide-react";
 
 const CATEGORIAS = [
-  { id: "Todos", label: "Todos", icon: LayoutGrid },
-  { id: "Carnes", label: "Carnes", icon: Beef },
-  { id: "Pescados", label: "Pescados", icon: Fish },
-  { id: "Verduras", label: "Verduras", icon: Carrot },
-  { id: "Lácteos", label: "Lácteos", icon: Milk },
-  { id: "Otros", label: "Otros", icon: Package },
+  { id: "Todos", label: "Todos", icon: LayoutGrid, icono: "text-slate-600 dark:text-slate-300", fondo: "bg-slate-100 dark:bg-slate-700/60", activo: "bg-slate-900 text-white border-slate-900 dark:bg-slate-100 dark:text-slate-900 dark:border-slate-100" },
+  { id: "Carnes", label: "Carnes", icon: Beef, icono: "text-red-600 dark:text-red-400", fondo: "bg-red-100 dark:bg-red-500/15", activo: "bg-red-600 text-white border-red-600 dark:bg-red-500 dark:border-red-500" },
+  { id: "Pescados", label: "Pescados", icon: Fish, icono: "text-blue-600 dark:text-blue-400", fondo: "bg-blue-100 dark:bg-blue-500/15", activo: "bg-blue-600 text-white border-blue-600 dark:bg-blue-500 dark:border-blue-500" },
+  { id: "Verduras", label: "Verduras", icon: Carrot, icono: "text-green-600 dark:text-green-400", fondo: "bg-green-100 dark:bg-green-500/15", activo: "bg-green-600 text-white border-green-600 dark:bg-green-500 dark:border-green-500" },
+  { id: "Lácteos", label: "Lácteos", icon: Milk, icono: "text-white", fondo: "bg-slate-800 dark:bg-slate-600", activo: "bg-slate-800 text-white border-slate-800 dark:bg-slate-600 dark:border-slate-300" },
+  { id: "Otros", label: "Otros", icon: Package, icono: "text-amber-600 dark:text-amber-400", fondo: "bg-amber-100 dark:bg-amber-500/15", activo: "bg-amber-500 text-white border-amber-500 dark:bg-amber-500 dark:border-amber-500" },
 ];
 
 function parseFechaLocal(fechaStr) {
@@ -721,11 +721,11 @@ export default function DespensaApp() {
                 onClick={() => setCategoriaActiva(cat.id)}
                 className={`shrink-0 px-3.5 py-2 rounded-xl text-xs font-medium flex items-center gap-1.5 border transition ${
                   activa
-                    ? "bg-slate-900 text-white border-slate-900 dark:bg-slate-600 dark:text-slate-100 dark:border-slate-600"
+                    ? cat.activo
                     : "bg-white text-slate-600 border-slate-200 hover:bg-slate-100 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700 dark:hover:bg-slate-700"
                 }`}
               >
-                <Icono className="w-3.5 h-3.5" />
+                <Icono className={`w-3.5 h-3.5 ${activa ? "text-white" : cat.icono}`} />
                 {cat.label}
               </button>
             );
@@ -743,8 +743,9 @@ export default function DespensaApp() {
           <div className="space-y-2.5">
             {productosFiltrados.map((producto) => {
               const lotes = lotesOrdenados(producto.lotes || []);
-              const CatIcon =
-                CATEGORIAS.find((c) => c.id === producto.categoria)?.icon || Package;
+              const catProducto =
+                CATEGORIAS.find((c) => c.id === producto.categoria) || CATEGORIAS[5];
+              const CatIcon = catProducto.icon;
               const urg = urgenciaProducto(producto);
 
               return (
@@ -755,7 +756,7 @@ export default function DespensaApp() {
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     {/* Izquierda: Nombre y categoría */}
                     <div className="flex items-center gap-3">
-                      <div className="w-9 h-9 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center shrink-0 dark:bg-slate-700/60 dark:text-slate-300">
+                      <div className={`w-9 h-9 rounded-xl ${catProducto.fondo} ${catProducto.icono} flex items-center justify-center shrink-0`}>
                         <CatIcon className="w-4 h-4" />
                       </div>
                       <div>
