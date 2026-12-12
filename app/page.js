@@ -19,6 +19,8 @@ import {
   Calendar,
   Sparkles,
   BellRing,
+  Sun,
+  Moon,
 } from "lucide-react";
 
 const CATEGORIAS = [
@@ -51,6 +53,48 @@ function formatearFechaCorta(fechaStr) {
   return `${d}/${m}/${y.slice(2)}`;
 }
 
+// Texto claro con los días que quedan (o que han pasado desde que caducó).
+function textoDias(dias) {
+  if (dias === null || dias === undefined) return "Sin fecha";
+  if (dias < 0) {
+    const n = Math.abs(dias);
+    return n === 1 ? "caducado hace 1 día" : `caducado hace ${n} días`;
+  }
+  if (dias === 0) return "Caduca hoy";
+  if (dias === 1) return "Caduca mañana";
+  return `en ${dias} días`;
+}
+
+// Colores de urgencia atenuados (modo oscuro suave): fondos con poca
+// opacidad y texto en tonos apagados, nada saturado ni chillón.
+function claseUrgencia(dias) {
+  if (dias === null || dias === undefined)
+    return "bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-700/50 dark:text-slate-300 dark:border-slate-600";
+  if (dias < 0)
+    return "bg-red-50 text-red-700 border-red-200 dark:bg-red-500/10 dark:text-red-300 dark:border-red-500/20";
+  if (dias <= 1)
+    return "bg-orange-50 text-orange-700 border-orange-200 dark:bg-orange-500/10 dark:text-orange-300 dark:border-orange-500/20";
+  if (dias <= 3)
+    return "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/10 dark:text-amber-300 dark:border-amber-500/20";
+  return "bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-700/50 dark:text-slate-300 dark:border-slate-600";
+}
+
+// Barra de vida útil de un producto, según su lote más urgente.
+// Porcentaje y color suaves: cuanto más cerca de caducar, más llena y cálida.
+function urgenciaProducto(producto) {
+  const diasList = (producto.lotes || [])
+    .filter((l) => !l.congelado && l.fecha_caducidad)
+    .map((l) => calcularDiasRestantes(l.fecha_caducidad))
+    .filter((d) => d !== null);
+  if (diasList.length === 0) return { dias: null, porcentaje: 0, clase: "bg-slate-400/50 dark:bg-slate-500/60" };
+  const dias = Math.min(...diasList);
+  if (dias < 0) return { dias, porcentaje: 100, clase: "bg-red-400/70 dark:bg-red-400/60" };
+  if (dias <= 1) return { dias, porcentaje: 85, clase: "bg-orange-400/70 dark:bg-orange-400/60" };
+  if (dias <= 3) return { dias, porcentaje: 60, clase: "bg-amber-400/70 dark:bg-amber-400/60" };
+  if (dias <= 7) return { dias, porcentaje: 35, clase: "bg-emerald-400/60 dark:bg-emerald-400/50" };
+  return { dias, porcentaje: 18, clase: "bg-emerald-400/50 dark:bg-emerald-400/40" };
+}
+
 function urlBase64ToUint8Array(base64String) {
   const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
   const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
@@ -68,6 +112,7 @@ export default function DespensaApp() {
   const [busqueda, setBusqueda] = useState("");
   const [categoriaActiva, setCategoriaActiva] = useState("Todos");
   const [creandoProducto, setCreandoProducto] = useState(false);
+  const [temaOscuro, setTemaOscuro] = useState(false);
 
   // Modal añadir lote (+1 o congelado)
   const [modalProducto, setModalProducto] = useState(null);
@@ -80,6 +125,33 @@ export default function DespensaApp() {
 
   // Estado notificaciones push
   const [pushActivo, setPushActivo] = useState(false);
+
+  // Modo oscuro suave: respeta lo guardado en localStorage y, si no hay
+  // nada guardado, la preferencia del sistema. El script de layout.js ya
+  // pone la clase 'dark' antes de pintar para no parpadear.
+  useEffect(() => {
+    try {
+      const guardado = localStorage.getItem("despensa-tema");
+      const oscuro =
+        guardado === "oscuro" ||
+        (!guardado && window.matchMedia("(prefers-color-scheme: dark)").matches);
+      setTemaOscuro(oscuro);
+      document.documentElement.classList.toggle("dark", oscuro);
+    } catch {
+      // Sin acceso a localStorage: se queda en claro.
+    }
+  }, []);
+
+  function cambiarTema() {
+    const oscuro = !temaOscuro;
+    setTemaOscuro(oscuro);
+    document.documentElement.classList.toggle("dark", oscuro);
+    try {
+      localStorage.setItem("despensa-tema", oscuro ? "oscuro" : "claro");
+    } catch {
+      // Sin acceso a localStorage: el cambio solo dura esta sesión.
+    }
+  }
 
   async function cargarDatos() {
     setCargando(true);
@@ -153,6 +225,10 @@ export default function DespensaApp() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ nombre: limpio }),
       });
+      if (!res.ok) {
+        alert("No se ha podido clasificar el alimento. Inténtalo de nuevo.");
+        return;
+      }
       const infoIA = await res.json();
 
       const nombreCapitalizado = limpio.charAt(0).toUpperCase() + limpio.slice(1);
@@ -168,11 +244,17 @@ export default function DespensaApp() {
         .select("*, lotes(*)")
         .single();
 
-      if (!error && data) {
+      if (error) {
+        alert("No se ha podido guardar el alimento: " + error.message);
+        return;
+      }
+      if (data) {
         setProductos((prev) => [...prev, { ...data, lotes: [] }].sort((a, b) => a.nombre.localeCompare(b.nombre)));
         setBusqueda("");
         abrirModalLote(data, false);
       }
+    } catch (err) {
+      alert("No se ha podido guardar el alimento: " + err.message);
     } finally {
       setCreandoProducto(false);
     }
@@ -190,29 +272,41 @@ export default function DespensaApp() {
     e.preventDefault();
     if (!modalProducto) return;
 
-    const { data, error } = await supabase
-      .from("lotes")
-      .insert({
-        producto_id: modalProducto.id,
-        fecha_caducidad: esCongelado ? null : nuevaFecha || null,
-        congelado: esCongelado,
-      })
-      .select()
-      .single();
+    try {
+      const { data, error } = await supabase
+        .from("lotes")
+        .insert({
+          producto_id: modalProducto.id,
+          fecha_caducidad: esCongelado ? null : nuevaFecha || null,
+          congelado: esCongelado,
+        })
+        .select()
+        .single();
 
-    if (!error && data) {
-      setProductos((prev) =>
-        prev.map((p) =>
-          p.id === modalProducto.id ? { ...p, lotes: [...(p.lotes || []), data] } : p
-        )
-      );
-      setModalProducto(null);
+      if (error) {
+        alert("No se ha podido guardar la fecha: " + error.message);
+        return;
+      }
+      if (data) {
+        setProductos((prev) =>
+          prev.map((p) =>
+            p.id === modalProducto.id ? { ...p, lotes: [...(p.lotes || []), data] } : p
+          )
+        );
+        setModalProducto(null);
+      }
+    } catch (err) {
+      alert("No se ha podido guardar la fecha: " + err.message);
     }
   }
 
   async function eliminarLote(productoId, loteId) {
-    const { error } = await supabase.from("lotes").delete().eq("id", loteId);
-    if (!error) {
+    try {
+      const { error } = await supabase.from("lotes").delete().eq("id", loteId);
+      if (error) {
+        alert("No se ha podido borrar el lote: " + error.message);
+        return;
+      }
       setProductos((prev) =>
         prev.map((p) =>
           p.id === productoId
@@ -220,16 +314,22 @@ export default function DespensaApp() {
             : p
         )
       );
+    } catch (err) {
+      alert("No se ha podido borrar el lote: " + err.message);
     }
   }
 
   async function congelarLote(productoId, loteId) {
-    const { error } = await supabase
-      .from("lotes")
-      .update({ congelado: true, fecha_caducidad: null })
-      .eq("id", loteId);
+    try {
+      const { error } = await supabase
+        .from("lotes")
+        .update({ congelado: true, fecha_caducidad: null })
+        .eq("id", loteId);
 
-    if (!error) {
+      if (error) {
+        alert("No se ha podido congelar el lote: " + error.message);
+        return;
+      }
       setProductos((prev) =>
         prev.map((p) =>
           p.id === productoId
@@ -242,6 +342,8 @@ export default function DespensaApp() {
             : p
         )
       );
+    } catch (err) {
+      alert("No se ha podido congelar el lote: " + err.message);
     }
   }
 
@@ -270,12 +372,55 @@ export default function DespensaApp() {
     return { alertasNaranjas: naranjas, alertasNegras: negras };
   }, [productos]);
 
-  const productosFiltrados = useMemo(() => {
-    return productos.filter((p) => {
-      const coincideCat = categoriaActiva === "Todos" || p.categoria === categoriaActiva;
-      const coincideBusq = p.nombre.toLowerCase().includes(busqueda.trim().toLowerCase());
-      return coincideCat && coincideBusq;
+  // Tarjetas resumen: lo que caduca hoy/mañana, lo caducado, lo congelado y el total.
+  const resumen = useMemo(() => {
+    let congelados = 0;
+    for (const prod of productos) {
+      for (const lote of prod.lotes || []) {
+        if (lote.congelado) congelados += 1;
+      }
+    }
+    return {
+      hoyManana: alertasNaranjas.length,
+      caducados: alertasNegras.length,
+      congelados,
+      total: productos.length,
+    };
+  }, [productos, alertasNaranjas, alertasNegras]);
+
+  // Orden por urgencia: primero el lote con la fecha más cercana (o ya
+  // caducado), luego el resto; a igualdad de urgencia, por nombre.
+  function urgenciaOrden(producto) {
+    const diasList = (producto.lotes || [])
+      .filter((l) => !l.congelado && l.fecha_caducidad)
+      .map((l) => calcularDiasRestantes(l.fecha_caducidad))
+      .filter((d) => d !== null);
+    return diasList.length === 0 ? Infinity : Math.min(...diasList);
+  }
+
+  function lotesOrdenados(lotes) {
+    return [...(lotes || [])].sort((a, b) => {
+      if (a.congelado && !b.congelado) return 1;
+      if (!a.congelado && b.congelado) return -1;
+      if (!a.fecha_caducidad) return 1;
+      if (!b.fecha_caducidad) return -1;
+      return a.fecha_caducidad.localeCompare(b.fecha_caducidad);
     });
+  }
+
+  const productosFiltrados = useMemo(() => {
+    return productos
+      .filter((p) => {
+        const coincideCat = categoriaActiva === "Todos" || p.categoria === categoriaActiva;
+        const coincideBusq = p.nombre.toLowerCase().includes(busqueda.trim().toLowerCase());
+        return coincideCat && coincideBusq;
+      })
+      .sort((a, b) => {
+        const ua = urgenciaOrden(a);
+        const ub = urgenciaOrden(b);
+        if (ua !== ub) return ua - ub;
+        return a.nombre.localeCompare(b.nombre);
+      });
   }, [productos, categoriaActiva, busqueda]);
 
   const existeExacto = productos.some(
@@ -283,24 +428,33 @@ export default function DespensaApp() {
   );
 
   return (
-    <div className="min-h-screen pb-20">
+    <div className="min-h-screen pb-20 bg-slate-50 text-slate-900 dark:bg-slate-900 dark:text-slate-200">
       {/* Cabecera */}
-      <header className="sticky top-0 z-20 bg-white/90 backdrop-blur border-b border-slate-200">
+      <header className="sticky top-0 z-20 bg-white/90 backdrop-blur border-b border-slate-200 dark:bg-slate-900/90 dark:border-slate-700/70">
         <div className="max-w-3xl mx-auto px-4 py-3.5 flex items-center justify-between gap-3">
           <div>
-            <h1 className="text-lg font-bold tracking-tight text-slate-900">Mi Despensa</h1>
-            <p className="text-xs text-slate-500">Control de caducidad y congelador</p>
+            <h1 className="text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100">Mi Despensa</h1>
+            <p className="text-xs text-slate-500 dark:text-slate-400">Control de caducidad y congelador</p>
           </div>
 
           <div className="flex items-center gap-2">
+            {/* Modo oscuro suave */}
+            <button
+              onClick={cambiarTema}
+              title={temaOscuro ? "Cambiar a modo claro" : "Cambiar a modo oscuro"}
+              className="p-2.5 rounded-xl bg-slate-100 text-slate-700 border border-slate-200 hover:bg-slate-200 transition dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700 dark:hover:bg-slate-700"
+            >
+              {temaOscuro ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
+            </button>
+
             {/* Botón activar notificación única diaria */}
             <button
               onClick={activarNotificaciones}
               title="Activar aviso diario en el móvil"
               className={`px-2.5 py-2 rounded-xl text-xs font-medium flex items-center gap-1.5 border transition ${
                 pushActivo
-                  ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                  : "bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200"
+                  ? "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-300 dark:border-emerald-500/20"
+                  : "bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700 dark:hover:bg-slate-700"
               }`}
             >
               <BellRing className="w-4 h-4" />
@@ -313,12 +467,12 @@ export default function DespensaApp() {
                 setPanelNaranja(!panelNaranja);
                 setPanelNegro(false);
               }}
-              className="relative p-2.5 rounded-xl bg-orange-50 text-orange-600 border border-orange-200 hover:bg-orange-100 transition"
+              className="relative p-2.5 rounded-xl bg-orange-50 text-orange-600 border border-orange-200 hover:bg-orange-100 transition dark:bg-orange-500/10 dark:text-orange-300 dark:border-orange-500/20 dark:hover:bg-orange-500/15"
               title="Caducan mañana"
             >
               <Bell className="w-5 h-5" />
               {alertasNaranjas.length > 0 && (
-                <span className="absolute -top-1.5 -right-1.5 min-w-[20px] h-5 px-1 rounded-full bg-orange-500 text-white text-[11px] font-bold flex items-center justify-center">
+                <span className="absolute -top-1.5 -right-1.5 min-w-[20px] h-5 px-1 rounded-full bg-orange-500 text-white text-[11px] font-bold flex items-center justify-center dark:bg-orange-400/80 dark:text-slate-900">
                   {alertasNaranjas.length}
                 </span>
               )}
@@ -330,12 +484,12 @@ export default function DespensaApp() {
                 setPanelNegro(!panelNegro);
                 setPanelNaranja(false);
               }}
-              className="relative p-2.5 rounded-xl bg-slate-900 text-white hover:bg-slate-800 transition"
+              className="relative p-2.5 rounded-xl bg-slate-900 text-white hover:bg-slate-800 transition dark:bg-slate-700 dark:text-slate-100 dark:hover:bg-slate-600"
               title="Productos caducados"
             >
               <AlertTriangle className="w-5 h-5" />
               {alertasNegras.length > 0 && (
-                <span className="absolute -top-1.5 -right-1.5 min-w-[20px] h-5 px-1 rounded-full bg-red-600 text-white text-[11px] font-bold flex items-center justify-center">
+                <span className="absolute -top-1.5 -right-1.5 min-w-[20px] h-5 px-1 rounded-full bg-red-600 text-white text-[11px] font-bold flex items-center justify-center dark:bg-red-400/80 dark:text-slate-900">
                   {alertasNegras.length}
                 </span>
               )}
@@ -346,42 +500,42 @@ export default function DespensaApp() {
         {/* Desplegable Campana Naranja */}
         {panelNaranja && (
           <div className="max-w-3xl mx-auto px-4 pb-4">
-            <div className="bg-orange-50 border border-orange-200 rounded-2xl p-4">
+            <div className="bg-orange-50 border border-orange-200 rounded-2xl p-4 dark:bg-orange-500/10 dark:border-orange-500/20">
               <div className="flex items-center justify-between mb-2">
-                <h2 className="text-sm font-semibold text-orange-900 flex items-center gap-2">
-                  <Bell className="w-4 h-4 text-orange-600" />
+                <h2 className="text-sm font-semibold text-orange-900 flex items-center gap-2 dark:text-orange-200">
+                  <Bell className="w-4 h-4 text-orange-600 dark:text-orange-300" />
                   Próxima caducidad
                 </h2>
-                <button onClick={() => setPanelNaranja(false)} className="text-orange-700">
+                <button onClick={() => setPanelNaranja(false)} className="text-orange-700 dark:text-orange-300">
                   <X className="w-4 h-4" />
                 </button>
               </div>
               {alertasNaranjas.length === 0 ? (
-                <p className="text-xs text-orange-800">No hay alimentos que caduquen hoy ni mañana.</p>
+                <p className="text-xs text-orange-800 dark:text-orange-200/80">No hay alimentos que caduquen hoy ni mañana.</p>
               ) : (
                 <div className="space-y-2">
                   {alertasNaranjas.map(({ producto, lote, dias }) => (
                     <div
                       key={lote.id}
-                      className="bg-white rounded-xl p-2.5 border border-orange-200 flex items-center justify-between gap-2"
+                      className="bg-white rounded-xl p-2.5 border border-orange-200 flex items-center justify-between gap-2 dark:bg-slate-900 dark:border-orange-500/20"
                     >
                       <div>
-                        <p className="text-sm font-medium text-slate-900">{producto.nombre}</p>
-                        <p className="text-xs text-orange-600 font-medium">
+                        <p className="text-sm font-medium text-slate-900 dark:text-slate-100">{producto.nombre}</p>
+                        <p className="text-xs text-orange-600 font-medium dark:text-orange-300">
                           {dias === 0 ? "Caduca hoy" : "Caduca mañana"} ({formatearFechaCorta(lote.fecha_caducidad)})
                         </p>
                       </div>
                       <div className="flex items-center gap-1.5">
                         <button
                           onClick={() => congelarLote(producto.id, lote.id)}
-                          className="px-2.5 py-1.5 rounded-lg bg-sky-50 text-sky-700 border border-sky-200 text-xs font-medium flex items-center gap-1 hover:bg-sky-100"
+                          className="px-2.5 py-1.5 rounded-lg bg-sky-50 text-sky-700 border border-sky-200 text-xs font-medium flex items-center gap-1 hover:bg-sky-100 dark:bg-sky-500/10 dark:text-sky-300 dark:border-sky-500/20 dark:hover:bg-sky-500/15"
                         >
                           <Snowflake className="w-3.5 h-3.5" />
                           Congelar
                         </button>
                         <button
                           onClick={() => eliminarLote(producto.id, lote.id)}
-                          className="p-1.5 rounded-lg bg-slate-100 text-slate-700 hover:bg-emerald-100 hover:text-emerald-700"
+                          className="p-1.5 rounded-lg bg-slate-100 text-slate-700 hover:bg-emerald-100 hover:text-emerald-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-emerald-500/15 dark:hover:text-emerald-300"
                           title="Marcar como usado"
                         >
                           <Check className="w-4 h-4" />
@@ -398,18 +552,18 @@ export default function DespensaApp() {
         {/* Desplegable Campana Negra (Semáforo IA) */}
         {panelNegro && (
           <div className="max-w-3xl mx-auto px-4 pb-4">
-            <div className="bg-slate-900 text-white rounded-2xl p-4">
+            <div className="bg-slate-900 text-white rounded-2xl p-4 dark:bg-slate-800 dark:text-slate-100 dark:border dark:border-slate-700">
               <div className="flex items-center justify-between mb-2">
                 <h2 className="text-sm font-semibold flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-amber-400" />
+                  <Sparkles className="w-4 h-4 text-amber-400 dark:text-amber-300" />
                   Caducados — Análisis IA
                 </h2>
-                <button onClick={() => setPanelNegro(false)} className="text-slate-400 hover:text-white">
+                <button onClick={() => setPanelNegro(false)} className="text-slate-400 hover:text-white dark:text-slate-400 dark:hover:text-slate-100">
                   <X className="w-4 h-4" />
                 </button>
               </div>
               {alertasNegras.length === 0 ? (
-                <p className="text-xs text-slate-300">No tienes ningún producto caducado en la despensa.</p>
+                <p className="text-xs text-slate-300 dark:text-slate-400">No tienes ningún producto caducado en la despensa.</p>
               ) : (
                 <div className="space-y-2.5">
                   {alertasNegras.map(({ producto, lote, diasVencido, nivel }) => {
@@ -427,7 +581,7 @@ export default function DespensaApp() {
                     return (
                       <div
                         key={lote.id}
-                        className="bg-slate-800/90 border border-slate-700 rounded-xl p-3 flex items-start justify-between gap-3"
+                        className="bg-slate-800/90 border border-slate-700 rounded-xl p-3 flex items-start justify-between gap-3 dark:bg-slate-900/60"
                       >
                         <div className="space-y-1">
                           <div className="flex items-center gap-2 flex-wrap">
@@ -436,13 +590,13 @@ export default function DespensaApp() {
                               {etiquetas[nivel]} · +{diasVencido}d
                             </span>
                           </div>
-                          <p className="text-xs text-slate-300 leading-relaxed">
+                          <p className="text-xs text-slate-300 leading-relaxed dark:text-slate-400">
                             {producto.consejo_ia || "Comprobar olor, aspecto y envase antes de consumir."}
                           </p>
                         </div>
                         <button
                           onClick={() => eliminarLote(producto.id, lote.id)}
-                          className="shrink-0 px-2.5 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-xs font-medium"
+                          className="shrink-0 px-2.5 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-xs font-medium dark:bg-slate-700 dark:hover:bg-slate-600"
                         >
                           Retirar
                         </button>
@@ -457,6 +611,38 @@ export default function DespensaApp() {
       </header>
 
       <main className="max-w-3xl mx-auto px-4 pt-5 space-y-5">
+        {/* Tarjetas resumen */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          <div className="bg-white border border-slate-200 rounded-2xl p-3 shadow-sm dark:bg-slate-800/70 dark:border-slate-700/70">
+            <div className="flex items-center gap-1.5 text-orange-600 dark:text-orange-300">
+              <Bell className="w-4 h-4" />
+              <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Hoy / mañana</span>
+            </div>
+            <p className="text-2xl font-bold text-slate-900 dark:text-slate-100 mt-1">{resumen.hoyManana}</p>
+          </div>
+          <div className="bg-white border border-slate-200 rounded-2xl p-3 shadow-sm dark:bg-slate-800/70 dark:border-slate-700/70">
+            <div className="flex items-center gap-1.5 text-red-600 dark:text-red-300">
+              <AlertTriangle className="w-4 h-4" />
+              <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Caducados</span>
+            </div>
+            <p className="text-2xl font-bold text-slate-900 dark:text-slate-100 mt-1">{resumen.caducados}</p>
+          </div>
+          <div className="bg-white border border-slate-200 rounded-2xl p-3 shadow-sm dark:bg-slate-800/70 dark:border-slate-700/70">
+            <div className="flex items-center gap-1.5 text-sky-600 dark:text-sky-300">
+              <Snowflake className="w-4 h-4" />
+              <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Congelados</span>
+            </div>
+            <p className="text-2xl font-bold text-slate-900 dark:text-slate-100 mt-1">{resumen.congelados}</p>
+          </div>
+          <div className="bg-white border border-slate-200 rounded-2xl p-3 shadow-sm dark:bg-slate-800/70 dark:border-slate-700/70">
+            <div className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
+              <Package className="w-4 h-4" />
+              <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Productos</span>
+            </div>
+            <p className="text-2xl font-bold text-slate-900 dark:text-slate-100 mt-1">{resumen.total}</p>
+          </div>
+        </div>
+
         {/* Buscador limpio */}
         <div className="relative">
           <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -465,12 +651,12 @@ export default function DespensaApp() {
             value={busqueda}
             onChange={(e) => setBusqueda(e.target.value)}
             placeholder="Buscar alimento o crear uno nuevo..."
-            className="w-full pl-10 pr-10 py-3 bg-white border border-slate-200 rounded-2xl text-sm shadow-sm focus:outline-none focus:ring-2 focus:ring-slate-900"
+            className="w-full pl-10 pr-10 py-3 bg-white border border-slate-200 rounded-2xl text-sm text-slate-900 shadow-sm focus:outline-none focus:ring-2 focus:ring-slate-900 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-100 dark:placeholder-slate-500 dark:focus:ring-slate-500"
           />
           {busqueda && (
             <button
               onClick={() => setBusqueda("")}
-              className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+              className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
             >
               <X className="w-4 h-4" />
             </button>
@@ -482,13 +668,13 @@ export default function DespensaApp() {
           <button
             onClick={() => crearNuevoProducto(busqueda)}
             disabled={creandoProducto}
-            className="w-full p-3.5 rounded-2xl bg-slate-900 text-white text-sm font-medium flex items-center justify-between hover:bg-slate-800 transition disabled:opacity-60"
+            className="w-full p-3.5 rounded-2xl bg-slate-900 text-white text-sm font-medium flex items-center justify-between hover:bg-slate-800 transition disabled:opacity-60 dark:bg-slate-700 dark:text-slate-100 dark:hover:bg-slate-600"
           >
             <span className="flex items-center gap-2">
               <Plus className="w-4 h-4" />
               {creandoProducto ? "Clasificando con IA..." : `Crear "${busqueda.trim()}"`}
             </span>
-            <span className="text-xs text-slate-300 flex items-center gap-1">
+            <span className="text-xs text-slate-300 flex items-center gap-1 dark:text-slate-400">
               <Sparkles className="w-3.5 h-3.5" /> IA
             </span>
           </button>
@@ -505,8 +691,8 @@ export default function DespensaApp() {
                 onClick={() => setCategoriaActiva(cat.id)}
                 className={`shrink-0 px-3.5 py-2 rounded-xl text-xs font-medium flex items-center gap-1.5 border transition ${
                   activa
-                    ? "bg-slate-900 text-white border-slate-900"
-                    : "bg-white text-slate-600 border-slate-200 hover:bg-slate-100"
+                    ? "bg-slate-900 text-white border-slate-900 dark:bg-slate-600 dark:text-slate-100 dark:border-slate-600"
+                    : "bg-white text-slate-600 border-slate-200 hover:bg-slate-100 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700 dark:hover:bg-slate-700"
                 }`}
               >
                 <Icono className="w-3.5 h-3.5" />
@@ -516,105 +702,119 @@ export default function DespensaApp() {
           })}
         </div>
 
-        {/* Listado de productos */}
+        {/* Listado de productos, ordenado por urgencia */}
         {cargando ? (
-          <p className="text-center text-sm text-slate-500 py-10">Cargando despensa...</p>
+          <p className="text-center text-sm text-slate-500 py-10 dark:text-slate-400">Cargando despensa...</p>
         ) : productosFiltrados.length === 0 ? (
-          <div className="text-center py-12 bg-white rounded-2xl border border-slate-200">
-            <p className="text-sm text-slate-500">No hay productos en esta vista. Escribe arriba para añadir uno.</p>
+          <div className="text-center py-12 bg-white rounded-2xl border border-slate-200 dark:bg-slate-800/70 dark:border-slate-700/70">
+            <p className="text-sm text-slate-500 dark:text-slate-400">No hay productos en esta vista. Escribe arriba para añadir uno.</p>
           </div>
         ) : (
           <div className="space-y-2.5">
             {productosFiltrados.map((producto) => {
-              const lotes = producto.lotes || [];
+              const lotes = lotesOrdenados(producto.lotes || []);
               const CatIcon =
                 CATEGORIAS.find((c) => c.id === producto.categoria)?.icon || Package;
+              const urg = urgenciaProducto(producto);
 
               return (
                 <div
                   key={producto.id}
-                  className="bg-white border border-slate-200 rounded-2xl p-3.5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  className="bg-white border border-slate-200 rounded-2xl p-3.5 shadow-sm flex flex-col gap-3 dark:bg-slate-800/70 dark:border-slate-700/70"
                 >
-                  {/* Izquierda: Nombre y categoría */}
-                  <div className="flex items-center gap-3">
-                    <div className="w-9 h-9 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center shrink-0">
-                      <CatIcon className="w-4 h-4" />
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    {/* Izquierda: Nombre y categoría */}
+                    <div className="flex items-center gap-3">
+                      <div className="w-9 h-9 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center shrink-0 dark:bg-slate-700/60 dark:text-slate-300">
+                        <CatIcon className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">{producto.nombre}</h3>
+                        <p className="text-[11px] text-slate-400 dark:text-slate-500">{producto.categoria}</p>
+                      </div>
                     </div>
-                    <div>
-                      <h3 className="text-sm font-semibold text-slate-900">{producto.nombre}</h3>
-                      <p className="text-[11px] text-slate-400">{producto.categoria}</p>
-                    </div>
-                  </div>
 
-                  {/* Derecha: Lotes activos + botones +1 / congelar */}
-                  <div className="flex flex-wrap items-center gap-2 justify-end">
-                    {lotes.length === 0 ? (
-                      <span className="text-xs text-slate-400 italic px-2">Sin fecha</span>
-                    ) : (
-                      lotes.map((lote) => {
-                        if (lote.congelado) {
+                    {/* Derecha: Lotes activos + botones +1 / congelar */}
+                    <div className="flex flex-wrap items-center gap-2 justify-end">
+                      {lotes.length === 0 ? (
+                        <span className="text-xs text-slate-400 italic px-2 dark:text-slate-500">Sin fecha</span>
+                      ) : (
+                        lotes.map((lote) => {
+                          if (lote.congelado) {
+                            return (
+                              <div
+                                key={lote.id}
+                                className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-sky-50 text-sky-700 border border-sky-200 text-xs font-medium dark:bg-sky-500/10 dark:text-sky-300 dark:border-sky-500/20"
+                              >
+                                <Snowflake className="w-3.5 h-3.5" />
+                                <span>Congelado</span>
+                                <button
+                                  onClick={() => eliminarLote(producto.id, lote.id)}
+                                  className="ml-1 p-0.5 rounded hover:bg-sky-200/70 dark:hover:bg-sky-500/20"
+                                  title="Ya usado / borrar"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            );
+                          }
+
+                          const dias = calcularDiasRestantes(lote.fecha_caducidad);
+                          const badgeColor = claseUrgencia(dias);
+
                           return (
                             <div
                               key={lote.id}
-                              className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-sky-50 text-sky-700 border border-sky-200 text-xs font-medium"
+                              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-xl border text-xs font-medium ${badgeColor}`}
                             >
-                              <Snowflake className="w-3.5 h-3.5" />
-                              <span>Congelado</span>
+                              <Calendar className="w-3.5 h-3.5 opacity-75" />
+                              <span>{formatearFechaCorta(lote.fecha_caducidad)}</span>
+                              <span className="opacity-80">· {textoDias(dias)}</span>
+                              <button
+                                onClick={() => congelarLote(producto.id, lote.id)}
+                                className="ml-0.5 p-0.5 rounded hover:bg-sky-100 text-sky-600 dark:hover:bg-sky-500/20 dark:text-sky-300"
+                                title="Pasar al congelador"
+                              >
+                                <Snowflake className="w-3.5 h-3.5" />
+                              </button>
                               <button
                                 onClick={() => eliminarLote(producto.id, lote.id)}
-                                className="ml-1 p-0.5 rounded hover:bg-sky-200/70"
-                                title="Ya usado / borrar"
+                                className="p-0.5 rounded hover:bg-black/10 dark:hover:bg-white/10"
+                                title="Marcar como usado / borrar fecha"
                               >
                                 <X className="w-3.5 h-3.5" />
                               </button>
                             </div>
                           );
-                        }
+                        })
+                      )}
 
-                        const dias = calcularDiasRestantes(lote.fecha_caducidad);
-                        let badgeColor = "bg-slate-100 text-slate-700 border-slate-200";
-                        if (dias !== null && dias < 0) {
-                          badgeColor = "bg-red-50 text-red-700 border-red-200";
-                        } else if (dias === 0 || dias === 1) {
-                          badgeColor = "bg-orange-50 text-orange-700 border-orange-200";
-                        }
-
-                        return (
-                          <div
-                            key={lote.id}
-                            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-xl border text-xs font-medium ${badgeColor}`}
-                          >
-                            <Calendar className="w-3.5 h-3.5 opacity-75" />
-                            <span>{formatearFechaCorta(lote.fecha_caducidad)}</span>
-                            <button
-                              onClick={() => congelarLote(producto.id, lote.id)}
-                              className="ml-0.5 p-0.5 rounded hover:bg-sky-100 text-sky-600"
-                              title="Pasar al congelador"
-                            >
-                              <Snowflake className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              onClick={() => eliminarLote(producto.id, lote.id)}
-                              className="p-0.5 rounded hover:bg-black/10"
-                              title="Marcar como usado / borrar fecha"
-                            >
-                              <X className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        );
-                      })
-                    )}
-
-                    {/* Botón +1 */}
-                    <button
-                      onClick={() => abrirModalLote(producto, false)}
-                      className="px-2.5 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-medium flex items-center gap-1 hover:bg-slate-800 transition"
-                      title="Añadir fecha o unidad"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>1</span>
-                    </button>
+                      {/* Botón +1 */}
+                      <button
+                        onClick={() => abrirModalLote(producto, false)}
+                        className="px-2.5 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-medium flex items-center gap-1 hover:bg-slate-800 transition dark:bg-slate-700 dark:text-slate-100 dark:hover:bg-slate-600"
+                        title="Añadir fecha o unidad"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>1</span>
+                      </button>
+                    </div>
                   </div>
+
+                  {/* Barra de vida útil según el lote más urgente */}
+                  {urg.dias !== null && (
+                    <div className="flex items-center gap-2">
+                      <div className="flex-1 h-1.5 rounded-full bg-slate-200 overflow-hidden dark:bg-slate-700">
+                        <div
+                          className={`h-full rounded-full ${urg.clase}`}
+                          style={{ width: `${urg.porcentaje}%` }}
+                        />
+                      </div>
+                      <span className="text-[11px] text-slate-500 shrink-0 dark:text-slate-400">
+                        {textoDias(urg.dias)}
+                      </span>
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -625,12 +825,12 @@ export default function DespensaApp() {
       {/* Modal para añadir fecha o congelado */}
       {modalProducto && (
         <div className="fixed inset-0 z-30 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-xl space-y-4">
+          <div className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-xl space-y-4 dark:bg-slate-800 dark:border dark:border-slate-700">
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-slate-900">{modalProducto.nombre}</h3>
+              <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">{modalProducto.nombre}</h3>
               <button
                 onClick={() => setModalProducto(null)}
-                className="text-slate-400 hover:text-slate-700"
+                className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -643,8 +843,8 @@ export default function DespensaApp() {
                   onClick={() => setEsCongelado(false)}
                   className={`py-2.5 px-3 rounded-xl text-xs font-semibold border flex items-center justify-center gap-1.5 ${
                     !esCongelado
-                      ? "bg-slate-900 text-white border-slate-900"
-                      : "bg-white text-slate-600 border-slate-200"
+                      ? "bg-slate-900 text-white border-slate-900 dark:bg-slate-600 dark:text-slate-100 dark:border-slate-600"
+                      : "bg-white text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700"
                   }`}
                 >
                   <Calendar className="w-4 h-4" />
@@ -655,8 +855,8 @@ export default function DespensaApp() {
                   onClick={() => setEsCongelado(true)}
                   className={`py-2.5 px-3 rounded-xl text-xs font-semibold border flex items-center justify-center gap-1.5 ${
                     esCongelado
-                      ? "bg-sky-600 text-white border-sky-600"
-                      : "bg-white text-slate-600 border-slate-200"
+                      ? "bg-sky-600 text-white border-sky-600 dark:bg-sky-500/70 dark:text-slate-100 dark:border-sky-500/50"
+                      : "bg-white text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700"
                   }`}
                 >
                   <Snowflake className="w-4 h-4" />
@@ -666,7 +866,7 @@ export default function DespensaApp() {
 
               {!esCongelado && (
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">
+                  <label className="block text-xs font-medium text-slate-600 mb-1 dark:text-slate-400">
                     Fecha de caducidad
                   </label>
                   <input
@@ -674,14 +874,14 @@ export default function DespensaApp() {
                     required
                     value={nuevaFecha}
                     onChange={(e) => setNuevaFecha(e.target.value)}
-                    className="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-slate-900"
+                    className="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900 dark:bg-slate-900 dark:border-slate-700 dark:text-slate-100 dark:focus:ring-slate-500"
                   />
                 </div>
               )}
 
               <button
                 type="submit"
-                className="w-full py-2.5 rounded-xl bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800 transition"
+                className="w-full py-2.5 rounded-xl bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800 transition dark:bg-slate-700 dark:text-slate-100 dark:hover:bg-slate-600"
               >
                 Guardar
               </button>

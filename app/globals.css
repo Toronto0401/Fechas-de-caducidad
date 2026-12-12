@@ -6,3 +6,19 @@ body {
   background-color: #f8fafc;
   color: #0f172a;
 }
+
+/* Modo oscuro suave: fondo apagado (no negro puro), texto en gris claro. */
+.dark body {
+  background-color: #0f172a;
+  color: #e2e8f0;
+  color-scheme: dark;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
