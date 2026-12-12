@@ -1,17 +1,1 @@
-{
-  "name": "Mi Despensa Inteligente",
-  "short_name": "Despensa",
-  "description": "Control de fechas de caducidad y congelador",
-  "start_url": "/",
-  "display": "standalone",
-  "background_color": "#f8fafc",
-  "theme_color": "#0f172a",
-  "icons": [
-    {
-      "src": "https://cdn-icons-png.flaticon.com/512/3081/3081840.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "any maskable"
-    }
-  ]
-}
+{"background_color":"#f8fafc","description":"Control de fechas de caducidad y congelador","display":"standalone","icons":[{"purpose":"any","sizes":"192x192","src":"https://oqsynndcozkhakdfqvhu.supabase.co/storage/v1/object/public/pwa-icons/icon-192.png","type":"image/png"},{"purpose":"any","sizes":"512x512","src":"https://oqsynndcozkhakdfqvhu.supabase.co/storage/v1/object/public/pwa-icons/icon-512.png","type":"image/png"},{"purpose":"maskable","sizes":"512x512","src":"https://oqsynndcozkhakdfqvhu.supabase.co/storage/v1/object/public/pwa-icons/icon-maskable-512.png","type":"image/png"}],"name":"Mi Despensa Inteligente","short_name":"Despensa","start_url":"/","theme_color":"#0f172a"}

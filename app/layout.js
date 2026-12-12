@@ -4,6 +4,21 @@ export const metadata = {
   title: "Mi Despensa Inteligente",
   description: "Control de fechas de caducidad y congelador",
   manifest: "/manifest.json",
+  icons: {
+    icon: "https://oqsynndcozkhakdfqvhu.supabase.co/storage/v1/object/public/pwa-icons/icon-192.png",
+    apple: "https://oqsynndcozkhakdfqvhu.supabase.co/storage/v1/object/public/pwa-icons/apple-touch-icon.png",
+  },
+  appleWebApp: {
+    capable: true,
+    title: "Mi Despensa",
+    statusBarStyle: "default",
+  },
+  other: {
+    "mobile-web-app-capable": "yes",
+    "apple-mobile-web-app-capable": "yes",
+    "apple-mobile-web-app-title": "Mi Despensa",
+    "apple-mobile-web-app-status-bar-style": "default",
+  },
 };
 
 export const viewport = {
