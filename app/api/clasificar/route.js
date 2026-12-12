@@ -1,8 +1,15 @@
 import { NextResponse } from "next/server";
 
+function sinAcentos(texto) {
+  return texto
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "");
+}
+
 function clasificarLocal(nombre) {
-  const n = nombre.toLowerCase();
-  if (/(pollo|pechuga|carne|ternera|cerdo|lomo|hamburguesa|jamon|chorizo|pavo|solomillo|picada)/.test(n)) {
+  const n = sinAcentos(nombre);
+  if (/(pollo|pechuga|carne|ternera|cerdo|lomo|hamburguesa|jamon|chorizo|pavo|solomillo|picada|salchicha|salchichon|morcilla|bacon|beicon|costilla|entrecot|chuleta|cordero|conejo|pato|filete|albondiga|escalope|butifarra|longaniza)/.test(n)) {
     return {
       categoria: "Carnes",
       dias_verde: 0,
@@ -10,7 +17,7 @@ function clasificarLocal(nombre) {
       consejo_ia: "Carne fresca muy perecedera. Descartar si presenta olor ácido, tono grisáceo o textura viscosa.",
     };
   }
-  if (/(pescado|salmon|merluza|atun|bacalao|gamba|langostino|calamar|lubina|dorada|sardina)/.test(n)) {
+  if (/(pescado|salmon|merluza|atun|bacalao|gamba|langostino|calamar|lubina|dorada|sardina|trucha|mejillon|almeja|berberecho|pulpo|sepia|rape|lenguado|rodaballo|caballa|boqueron|anchoa|bonito|pez|marisco|bacaladilla|jurel|palometa|corvina|mero|pargo|besugo|chipiron|navaja|vieira|ostra|percebe|bogavante|centollo|necora|cangrejo)/.test(n)) {
     return {
       categoria: "Pescados",
       dias_verde: 0,
@@ -18,8 +25,8 @@ function clasificarLocal(nombre) {
       consejo_ia: "El pescado fresco se deteriora rápido. No consumir si huele fuerte a amoníaco.",
     };
   }
-  if (/(leche|yogur|queso|nata|mantequilla|kefir|cuajada|flan|natillas)/.test(n)) {
-    const esYogurOQueso = /(yogur|queso|curado)/.test(n);
+  if (/(leche|yogur|yogurt|queso|nata|mantequilla|kefir|cuajada|flan|natillas|requeson|mascarpone|mozzarella|parmesano|cheddar|emmental|brie|camembert|manchego|tetilla|batido)/.test(n)) {
+    const esYogurOQueso = /(yogur|yogurt|queso|curado)/.test(n);
     return {
       categoria: "Lácteos",
       dias_verde: esYogurOQueso ? 5 : 1,
@@ -29,7 +36,7 @@ function clasificarLocal(nombre) {
         : "Revisar olor y textura antes de consumir tras la fecha indicada.",
     };
   }
-  if (/(lechuga|espinaca|tomate|zanahoria|calabacin|pimiento|cebolla|patata|brocoli|fruta|manzana|platano|fresa|aguacate|verdura)/.test(n)) {
+  if (/(lechuga|espinaca|tomate|zanahoria|calabacin|pimiento|cebolla|patata|brocoli|coliflor|pepino|berenjena|champinon|seta|apio|puerro|ajo|judia|guisante|maiz|calabaza|remolacha|rabano|esparrago|alcachofa|verdura|fruta|manzana|platano|fresa|aguacate|naranja|limon|pera|uva|melon|sandia|kiwi|mango|pina|cereza|melocoton|albaricoque|ciruela|higo|granada|mandarina|pomelo|endibia|rucula|canonigo|acelga|repollo|col|lombarda|nabo|chirivia|boniato|yuca)/.test(n)) {
     return {
       categoria: "Verduras",
       dias_verde: 3,
@@ -46,8 +53,10 @@ function clasificarLocal(nombre) {
 }
 
 export async function POST(request) {
+  let nombre = "";
   try {
-    const { nombre } = await request.json();
+    const body = await request.json();
+    nombre = body?.nombre || "";
     if (!nombre || !nombre.trim()) {
       return NextResponse.json({ error: "Nombre requerido" }, { status: 400 });
     }
@@ -61,7 +70,8 @@ export async function POST(request) {
 - "categoria": elige exactamente una entre ["Carnes", "Pescados", "Verduras", "Lácteos", "Otros"]
 - "dias_verde": número entero de días tras vencer en los que sigue siendo seguro comerlo (0 si es carne/pescado fresco)
 - "dias_amarillo": número entero de días límite de precaución tras vencer (debe ser mayor que dias_verde)
-- "consejo_ia": frase breve (máximo 120 caracteres) en español explicando cómo revisar si sigue apto tras caducar.`;
+- "consejo_ia": frase breve (máximo 120 caracteres) en español explicando cómo revisar si sigue apto tras caducar.
+Ejemplos que no debes fallar: el salmón, la merluza, el atún, el bacalao, la lubina, la dorada, la sardina y la trucha son "Pescados"; el pollo, la ternera, el cerdo y el jamón son "Carnes"; la leche, el yogur y el queso son "Lácteos"; la lechuga, el tomate, la zanahoria y la manzana son "Verduras".`;
 
     const res = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`,
@@ -91,6 +101,9 @@ export async function POST(request) {
       consejo_ia: parsed.consejo_ia || "Revisar aspecto, olor y envase antes de consumir.",
     });
   } catch {
+    if (nombre && nombre.trim()) {
+      return NextResponse.json(clasificarLocal(nombre));
+    }
     return NextResponse.json({
       categoria: "Otros",
       dias_verde: 3,
