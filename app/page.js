@@ -117,6 +117,7 @@ export default function DespensaApp() {
 
   // Modal añadir lote (+1 o congelado)
   const [modalProducto, setModalProducto] = useState(null);
+  const [productoAEliminar, setProductoAEliminar] = useState(null);
   const [nuevaFecha, setNuevaFecha] = useState("");
   const [esCongelado, setEsCongelado] = useState(false);
 
@@ -320,12 +321,13 @@ export default function DespensaApp() {
     }
   }
 
-  async function eliminarProducto(producto) {
-    const numLotes = (producto.lotes || []).length;
-    const texto = numLotes > 0
-      ? `¿Borrar "${producto.nombre}" y sus ${numLotes} ${numLotes === 1 ? "fecha" : "fechas"}? Esta acción no se puede deshacer.`
-      : `¿Borrar "${producto.nombre}"? Esta acción no se puede deshacer.`;
-    if (!window.confirm(texto)) return;
+  function eliminarProducto(producto) {
+    setProductoAEliminar(producto);
+  }
+
+  async function confirmarEliminarProducto() {
+    const producto = productoAEliminar;
+    if (!producto) return;
     try {
       const { error: errorLotes } = await supabase
         .from("lotes")
@@ -344,6 +346,7 @@ export default function DespensaApp() {
         return;
       }
       setProductos((prev) => prev.filter((p) => p.id !== producto.id));
+      setProductoAEliminar(null);
     } catch (err) {
       alert("No se ha podido borrar el producto: " + err.message);
     }
@@ -926,6 +929,44 @@ export default function DespensaApp() {
                 Guardar
               </button>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Ventana propia para confirmar borrar el producto */}
+      {productoAEliminar && (
+        <div className="fixed inset-0 z-30 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-xl space-y-4 dark:bg-slate-800 dark:border dark:border-slate-700">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-red-100 text-red-600 flex items-center justify-center shrink-0 dark:bg-red-500/15 dark:text-red-400">
+                <Trash2 className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">¿Desea borrar el producto?</h3>
+                <p className="text-sm text-slate-600 mt-1 dark:text-slate-300">{productoAEliminar.nombre}</p>
+                <p className="text-xs text-slate-500 mt-1 dark:text-slate-400">
+                  {(productoAEliminar.lotes || []).length > 0
+                    ? `Se borrará el producto y sus ${(productoAEliminar.lotes || []).length} ${(productoAEliminar.lotes || []).length === 1 ? "fecha" : "fechas"}. Esta acción no se puede deshacer.`
+                    : "Esta acción no se puede deshacer."}
+                </p>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setProductoAEliminar(null)}
+                className="py-2.5 px-3 rounded-xl text-sm font-semibold border bg-white text-slate-600 border-slate-200 hover:bg-slate-100 transition dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700 dark:hover:bg-slate-700"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={confirmarEliminarProducto}
+                className="py-2.5 px-3 rounded-xl bg-red-600 text-white text-sm font-semibold hover:bg-red-700 transition dark:bg-red-500 dark:hover:bg-red-600"
+              >
+                Aceptar
+              </button>
+            </div>
           </div>
         </div>
       )}
