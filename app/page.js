@@ -21,6 +21,7 @@ import {
   BellRing,
   Sun,
   Moon,
+  Trash2,
 } from "lucide-react";
 
 const CATEGORIAS = [
@@ -316,6 +317,35 @@ export default function DespensaApp() {
       );
     } catch (err) {
       alert("No se ha podido borrar el lote: " + err.message);
+    }
+  }
+
+  async function eliminarProducto(producto) {
+    const numLotes = (producto.lotes || []).length;
+    const texto = numLotes > 0
+      ? `¿Borrar "${producto.nombre}" y sus ${numLotes} ${numLotes === 1 ? "fecha" : "fechas"}? Esta acción no se puede deshacer.`
+      : `¿Borrar "${producto.nombre}"? Esta acción no se puede deshacer.`;
+    if (!window.confirm(texto)) return;
+    try {
+      const { error: errorLotes } = await supabase
+        .from("lotes")
+        .delete()
+        .eq("producto_id", producto.id);
+      if (errorLotes) {
+        alert("No se ha podido borrar el producto: " + errorLotes.message);
+        return;
+      }
+      const { error } = await supabase
+        .from("productos")
+        .delete()
+        .eq("id", producto.id);
+      if (error) {
+        alert("No se ha podido borrar el producto: " + error.message);
+        return;
+      }
+      setProductos((prev) => prev.filter((p) => p.id !== producto.id));
+    } catch (err) {
+      alert("No se ha podido borrar el producto: " + err.message);
     }
   }
 
@@ -797,6 +827,15 @@ export default function DespensaApp() {
                       >
                         <Plus className="w-3.5 h-3.5" />
                         <span>1</span>
+                      </button>
+
+                      {/* Botón borrar producto entero */}
+                      <button
+                        onClick={() => eliminarProducto(producto)}
+                        className="px-2.5 py-1.5 rounded-xl bg-red-50 text-red-700 border border-red-200 text-xs font-medium flex items-center gap-1 hover:bg-red-100 transition dark:bg-red-500/10 dark:text-red-300 dark:border-red-500/30 dark:hover:bg-red-500/20"
+                        title="Borrar producto entero"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     </div>
                   </div>
